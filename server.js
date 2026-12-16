@@ -1,10 +1,11 @@
+process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.PLAYWRIGHT_BROWSERS_PATH || "0";
 const express = require("express");
 const { chromium } = require("playwright");
 const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 10000;
-const APP_API_KEY = process.env.APP_API_KEY || "CHANGE_THIS_DEFAULT_APP_KEY";
+const APP_API_KEY = process.env.APP_API_KEY || "";
 const WEBSITE = "https://notrack.ai/chat";
 const POLL_MS = 500;
 const MAX_WAIT_MS = 180000;
@@ -27,6 +28,7 @@ function log(type, message, extra) {
   console.log(`[${type}] ${message}`);
 }
 function auth(req,res,next) {
+  if (!APP_API_KEY) return res.status(503).json({ok:false,error:"APP_API_KEY is not configured on the Render service"});
   const key = req.get("X-App-Key") || req.query.key;
   if (key !== APP_API_KEY) return res.status(401).json({ok:false,error:"Invalid app key"});
   next();
@@ -138,7 +140,7 @@ async function processJob(job) {
   }
 }
 
-app.get("/health",(req,res)=>res.json({ok:true,server:"MBLUE AI Render",browserReady,website:WEBSITE,uptime:process.uptime(),startupError}));
+app.get("/health",(req,res)=>res.json({ok:true,server:"MBLUE AI Render",runtime:"Node",browserReady,website:WEBSITE,uptime:process.uptime(),browserExecutable:chromium.executablePath(),startupError}));
 app.post("/api/chat",auth,async(req,res)=>{
   const message=String((req.body||{}).message||"").trim();
   if(!message) return res.status(400).json({ok:false,error:"Message is required"});
@@ -154,16 +156,10 @@ app.get("/api/jobs/:id",auth,(req,res)=>{
   if(!job)return res.status(404).json({ok:false,error:"Job not found"});
   res.json({ok:true,jobId:job.id,status:job.status,stage:job.stage,response:job.response,thinking:job.thinking,error:job.error||""});
 });
-app.get("/admin/data",(req,res)=>{
-  if(req.query.admin !== (process.env.ADMIN_KEY || "CHANGE_THIS_ADMIN_KEY")) return res.status(401).json({ok:false,error:"Admin key required"});
-  res.json({ok:true,browserReady,website:WEBSITE,stats,logs:logs.slice(0,150),queueActive:!!(jobs.size)});
+app.get("/admin/data",auth,(req,res)=>{
+  res.json({ok:true,browserReady,website:WEBSITE,stats,logs:logs.slice(0,150),queueActive:Array.from(jobs.values()).some(j=>j.status==="queued"||j.status==="working")});
 });
-app.get("/admin/preview",(req,res)=>{
-  if(req.query.admin !== (process.env.ADMIN_KEY || "CHANGE_THIS_ADMIN_KEY")) return res.status(401).send("Admin key required");
-  res.type("html").send('<html><body style="font:14px Arial;background:#111;color:#fff;padding:20px">Preview screenshot is generated from the single Render browser session. Use /admin/screenshot?admin=YOUR_ADMIN_KEY</body></html>');
-});
-app.get("/admin/screenshot",async(req,res)=>{
-  if(req.query.admin !== (process.env.ADMIN_KEY || "CHANGE_THIS_ADMIN_KEY")) return res.status(401).send("Admin key required");
+app.get("/admin/screenshot",auth,async(req,res)=>{
   try { await ensureBrowser(); const shot=await page.screenshot({type:"jpeg",quality:65});res.type("image/jpeg").send(shot); }
   catch(e){res.status(503).send("Browser not ready: "+e.message);}
 });
