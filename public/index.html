@@ -29,15 +29,15 @@ button.refresh{background:#2866d5;color:white;border:0;border-radius:7px;padding
 </div>
 <script>
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab,.panel").forEach(x=>x.classList.remove("active"));b.classList.add("active");document.getElementById(b.dataset.tab).classList.add("active");if(b.dataset.tab==="previewPanel")refreshPreview();});
-const params=new URLSearchParams(location.search), key=params.get("admin")||sessionStorage.getItem("mblue_admin")||"";
-if(params.get("admin"))sessionStorage.setItem("mblue_admin",key);
-function api(path){return fetch(path+(path.includes("?")?"&":"?")+"admin="+encodeURIComponent(key)).then(r=>{if(!r.ok)throw new Error("Admin key required or server unavailable");return r.json();});}
+const params=new URLSearchParams(location.search), key=params.get("key")||sessionStorage.getItem("mblue_app_key")||"";
+if(params.get("key"))sessionStorage.setItem("mblue_app_key",key);
+function api(path){return fetch(path+(path.includes("?")?"&":"?")+"key="+encodeURIComponent(key)).then(r=>{if(!r.ok)throw new Error("APP_API_KEY required or server unavailable");return r.json();});}
 function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function update(){
  try{const d=await api("/admin/data");document.getElementById("connection").textContent=d.browserReady?"Browser online":"Browser starting";document.getElementById("total").textContent=d.stats.total;document.getElementById("success").textContent=d.stats.success;document.getElementById("failed").textContent=d.stats.failed;document.getElementById("ready").textContent=d.browserReady?"READY":"STARTING";document.getElementById("runtime").textContent="Website: "+d.website+" | Server uptime: "+Math.round(d.stats.startedAt?((Date.now()-Date.parse(d.stats.startedAt))/1000):0)+" seconds";
  document.getElementById("logs").innerHTML=d.logs.map(l=>`<div class="log"><span class="time">${esc(l.time)}</span> <span class="tag">[${esc(l.type)}]</span> ${esc(l.message)} ${l.jobId?'<small>('+esc(l.jobId)+')</small>':''}</div>`).join("")||"No activity yet.";
- }catch(e){document.getElementById("connection").textContent="Dashboard locked";document.getElementById("logs").textContent=e.message;}
+ }catch(e){document.getElementById("connection").textContent="Authentication required";document.getElementById("logs").textContent=e.message;}
 }
-function refreshPreview(){document.getElementById("preview").src="/admin/screenshot?admin="+encodeURIComponent(key)+"&t="+Date.now();}
+function refreshPreview(){document.getElementById("preview").src="/admin/screenshot?key="+encodeURIComponent(key)+"&t="+Date.now();}
 update();setInterval(update,2500);setInterval(()=>{if(document.getElementById("previewPanel").classList.contains("active"))refreshPreview();},3000);
 </script></body></html>
