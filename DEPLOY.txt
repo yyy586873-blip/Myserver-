@@ -1,0 +1,1 @@
+Render Node runtime: Root Directory=render; Build=npm install; Start=npm start; APP_API_KEY only. Read render/README.md.

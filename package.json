@@ -1,10 +1,11 @@
 {
-  "name": "mblue-ai-render-bridge",
+  "name": "mblue-ai-render-node",
   "version": "2.0.0",
   "private": true,
-  "description": "MBLUE AI Node runtime bridge using one persistent Playwright Chromium session",
+  "description": "MBLUE AI Node runtime server with a persistent Playwright browser session",
+  "main": "server.js",
   "engines": {
-    "node": "20.x"
+    "node": ">=20"
   },
   "scripts": {
     "postinstall": "PLAYWRIGHT_BROWSERS_PATH=0 playwright install chromium",
