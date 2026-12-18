@@ -1,175 +1,66 @@
-
-const express = require("express");
-const crypto = require("crypto");
-require("dotenv").config();
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 
 const app = express();
-app.use(express.json({ limit: "32kb" }));
-
 const PORT = process.env.PORT || 10000;
-const API_KEY = process.env.APP_API_KEY;
+const HOME_DIR = path.join(__dirname, 'home');
+const HTML_FILE = path.join(HOME_DIR, 'index.html');
+const VERSION_FILE = path.join(HOME_DIR, 'version.json');
 
-if (!API_KEY) {
-    console.error("APP_API_KEY missing in environment variables");
-    process.exit(1);
-}
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 
-const jobs = new Map();
-const queue = [];
-const JOB_TTL = 10 * 60 * 1000;
+app.get('/', (req, res) => {
+  res.json({
+    name: 'Nova Home UI Server',
+    status: 'online',
+    updateEndpoint: '/api/home/version',
+    homePage: '/home/index.html'
+  });
+});
 
-function authorized(req, res, next) {
-    const key = req.headers["x-api-key"];
+app.get('/health', (req, res) => {
+  res.json({ ok: true, service: 'nova-home', time: new Date().toISOString() });
+});
 
-    if (!key || key !== API_KEY) {
-        return res.status(401).json({ error: "Unauthorized" });
+app.get('/api/home/version', (req, res) => {
+  try {
+    const html = fs.readFileSync(HTML_FILE);
+    const versionData = JSON.parse(fs.readFileSync(VERSION_FILE, 'utf8'));
+    const version = String(versionData.version || '');
+    if (!/^\d+(\.\d+){0,3}$/.test(version)) {
+      return res.status(500).json({ error: 'Invalid home UI version' });
     }
-
-    next();
-}
-
-function cleanOldJobs() {
-    const cutoff = Date.now() - JOB_TTL;
-
-    for (const [id, job] of jobs.entries()) {
-        if (job.createdAt < cutoff) {
-            jobs.delete(id);
-        }
-    }
-}
-
-app.get("/", (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.json({
-        name: "MBLUE AI Backend",
-        status: "online"
+      version,
+      htmlUrl: '/home/index.html',
+      sha256: crypto.createHash('sha256').update(html).digest('hex'),
+      bytes: html.length
     });
+  } catch (error) {
+    console.error('Unable to create UI manifest:', error.message);
+    res.status(500).json({ error: 'Home UI manifest unavailable' });
+  }
 });
 
-app.get("/health", (req, res) => {
-    res.json({
-        ok: true,
-        service: "mblue-ai",
-        time: new Date().toISOString()
-    });
+app.use('/home', express.static(HOME_DIR, {
+  index: false,
+  etag: false,
+  lastModified: false,
+  setHeaders: (res, filePath) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    if (filePath.endsWith('.html')) res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (filePath.endsWith('.json')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  }
+}));
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Nova Home UI server listening on ${PORT}`);
 });
-
-// App submits a message
-app.post("/api/chat", authorized, (req, res) => {
-    cleanOldJobs();
-
-    const message = req.body && req.body.message;
-
-    if (typeof message !== "string" || !message.trim()) {
-        return res.status(400).json({
-            error: "Message is required"
-        });
-    }
-
-    if (message.length > 8000) {
-        return res.status(413).json({
-            error: "Message too long"
-        });
-    }
-
-    const id = crypto.randomUUID();
-
-    const job = {
-        id: id,
-        message: message.trim(),
-        status: "queued",
-        reply: null,
-        createdAt: Date.now()
-    };
-
-    jobs.set(id, job);
-    queue.push(id);
-
-    res.status(202).json({
-        ok: true,
-        id: id,
-        status: "queued"
-    });
-});
-
-// Termux agent asks for the next message
-app.get("/api/agent/next", authorized, (req, res) => {
-    cleanOldJobs();
-
-    while (queue.length > 0) {
-        const id = queue.shift();
-        const job = jobs.get(id);
-
-        if (job && job.status === "queued") {
-            job.status = "processing";
-
-            return res.json({
-                job: {
-                    id: job.id,
-                    message: job.message
-                }
-            });
-        }
-    }
-
-    res.json({ job: null });
-});
-
-// Termux agent submits the AI reply
-app.post("/api/agent/reply", authorized, (req, res) => {
-    const id = req.body && req.body.id;
-    const reply = req.body && req.body.reply;
-
-    if (typeof id !== "string" || typeof reply !== "string") {
-        return res.status(400).json({
-            error: "id and reply are required"
-        });
-    }
-
-    const job = jobs.get(id);
-
-    if (!job) {
-        return res.status(404).json({
-            error: "Job not found"
-        });
-    }
-
-    if (job.status !== "processing") {
-        return res.status(409).json({
-            error: "Job is not processing"
-        });
-    }
-
-    job.reply = reply;
-    job.status = "done";
-    job.completedAt = Date.now();
-
-    res.json({
-        ok: true,
-        id: id,
-        status: "done"
-    });
-});
-
-// App checks the reply
-app.get("/api/chat/:id", authorized, (req, res) => {
-    cleanOldJobs();
-
-    const job = jobs.get(req.params.id);
-
-    if (!job) {
-        return res.status(404).json({
-            error: "Job not found"
-        });
-    }
-
-    res.json({
-        id: job.id,
-        status: job.status,
-        reply: job.status === "done" ? job.reply : null
-    });
-});
-
-app.listen(PORT, "0.0.0.0", () => {
-    console.log("MBLUE AI server running on port " + PORT);
-});
-      
